@@ -1,0 +1,72 @@
+#include <Arduino.h>
+#include <driver/ledc.h>
+#include <stdint.h>
+
+void temp (void);
+
+
+const int pot = 34;
+
+const int sega = 18;
+const int segb = 19;
+const int segc = 5;
+const int segd = 32;
+const int sege = 33;
+const int segf = 25;
+const int segg = 26;
+
+const int rojo = 12;
+const int verde = 14;
+const int azul = 27;
+
+
+void setup() {
+  // put your setup code here, to run once:
+    pinMode(sega, OUTPUT);
+    pinMode(segb, OUTPUT);
+    pinMode(segc, OUTPUT);
+    pinMode(segd, OUTPUT);
+    pinMode(sege, OUTPUT);
+    pinMode(segf, OUTPUT);
+    pinMode(segg, OUTPUT);
+
+    pinMode(rojo, OUTPUT);
+    pinMode(verde, OUTPUT);
+    pinMode(azul, OUTPUT);
+
+} 
+
+void loop() {
+  // put your main code here, to run repeatedly:
+}
+
+// put function definitions here:
+
+void temp () {
+  int lectura = analogRead(pot);
+  int temp = map(lectura, 0, 1023, 0, 45);
+
+  if (temp < 23){ 
+    analogWrite(rojo, 0);
+    analogWrite(verde, 0);
+    analogWrite(azul, 255); 
+  
+    
+  } else if (temp >= 23 && temp < 25){
+    analogWrite(rojo, 0);
+    analogWrite(verde, 255);
+    analogWrite(azul, 0);   
+
+} else if (temp >= 25 && temp < 27){
+    analogWrite(rojo, 255);
+    analogWrite(verde, 255);
+    analogWrite(azul, 0);    
+
+} else if (temp >= 27){
+    analogWrite(rojo, 255);
+    analogWrite(verde, 0);
+    analogWrite(azul, 0);   
+
+
+}
+
