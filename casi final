@@ -1,0 +1,427 @@
+//******************************************/
+// Universidad del Valle de Guatemala
+// BE3029 - Electronica Digital 2
+// Proyecto 1: Sistema de cadena de frio
+// MCU: ESP32 DevKit
+// Autor: Maria Victoria Arévalo Muñoz
+// Carnet: 24442
+//******************************************/
+
+//******************************************/
+// Librerias
+//******************************************/
+
+#include <Arduino.h>
+#include <driver/ledc.h>
+#include <stdint.h>
+#include "config.h"
+#define IO_LOOP_DELAY 5000
+
+
+//******************************************/
+// Declaracion de funciones
+//******************************************/
+void temp (void);
+void display(int numero);
+void IRAM_ATTR cambiarDigito(void);
+void IRAM_ATTR leerSensor(void);
+void IRAM_ATTR boton(void);
+void configTimer(void);
+void handleMessage(AdafruitIO_Data *data);
+
+// ESTA FUNCION SERA UNA TAREA INDEPENDIENTE PARA ADAFRUIT.
+// Se utiliza porque io.run() no esta funcionando correctamente en loop() y se necesita una tarea independiente
+
+void tareaAdafruit(void *parameter);
+
+//******************************************/
+// Definiciones
+//******************************************/
+
+const int btn = 15;
+const int sensor = 34;
+
+const int sega = 26;
+const int segb = 22;
+const int segc = 18;
+const int segd = 4;
+const int sege = 32;
+const int segf = 25;
+const int segg = 5;
+const int segdp = 19;
+
+const int dig1 = 33;
+const int dig2 = 21;
+const int dig3 = 23;;
+
+const int rojo = 12;
+const int verde = 14;
+const int azul = 27;
+
+const int servo = 13;
+const int freq = 50;
+const int resolucion = 8;
+const int canal = 0;
+
+const int tiempodis = 1000;
+
+//******************************************/
+// Variables
+//******************************************/
+hw_timer_t *temporizador = NULL;
+
+volatile int selector = 0;
+
+int valors = 0;
+
+float voltajes = 0;
+float temperaturac = 0;
+
+int temperatura = 0;
+
+int decena = 0;
+int unidad = 0;
+int decimal = 0;
+
+String estadoServo = "Cerrado";
+
+unsigned long lastUpdate = 0;
+
+AdafruitIO_Feed *canalTemperatura = io.feed("temperatura");
+AdafruitIO_Feed *canalServo = io.feed("rejillas");
+
+//******************************************/
+// Configuracion
+//******************************************/
+
+void setup() {
+    Serial.begin(115200);
+    while (!Serial)
+    ;
+
+  Serial.print("Connecting to Adafruit IO");
+
+    pinMode(btn, INPUT);
+    pinMode(sensor, INPUT);
+
+    pinMode(sega, OUTPUT);
+    pinMode(segb, OUTPUT);
+    pinMode(segc, OUTPUT);
+    pinMode(segd, OUTPUT);
+    pinMode(sege, OUTPUT);
+    pinMode(segf, OUTPUT);
+    pinMode(segg, OUTPUT);
+    pinMode(segdp, OUTPUT);
+
+    pinMode(dig1, OUTPUT);
+    pinMode(dig2, OUTPUT);
+    pinMode(dig3, OUTPUT);
+
+    pinMode(rojo, OUTPUT);
+    pinMode(verde, OUTPUT);
+    pinMode(azul, OUTPUT);
+
+    attachInterrupt(
+        digitalPinToInterrupt(btn),
+        leerSensor,
+        RISING);
+
+  ledcSetup(canal, freq, resolucion);
+  ledcAttachPin(servo, canal);
+
+   io.connect();
+
+  // set up a message handler for the count feed.
+  // the handleMessage function (defined below)
+  // will be called whenever a message is
+  // received from adafruit io.
+  canalTemperatura->onMessage(handleMessage);
+
+  // wait for a connection
+  while (io.status() < AIO_CONNECTED) {
+    Serial.print(".");
+    delay(500);
+  }
+
+  // we are connected
+  Serial.println();
+  Serial.println(io.statusText());
+  canalTemperatura->get();
+
+  selector = 0;
+  configTimer();
+
+   xTaskCreatePinnedToCore(tareaAdafruit, "Adafruit", 4096, NULL,1,NULL,0);
+ 
+}
+
+//******************************************/
+// Loop principal
+//******************************************/
+
+void loop() {
+
+    voltajes = valors * 3.3 / 4095.0;
+    temperaturac = voltajes * 100.0;
+    temperatura = temperaturac * 10;
+    decena = temperatura / 100;
+    unidad = (temperatura / 10) % 10;
+    decimal = temperatura % 10;
+    temp();
+
+     if (selector >= 3) {
+    selector = 0;
+  }
+  switch(selector) {
+
+    case 0:
+      display(decena);
+
+      digitalWrite(segdp, LOW);
+      digitalWrite(dig1, HIGH);
+      digitalWrite(dig2, LOW);
+      digitalWrite(dig3, LOW);
+      break;
+
+    case 1:
+      display(unidad);
+
+      digitalWrite(segdp, HIGH);
+      digitalWrite(dig1, LOW);
+      digitalWrite(dig2, HIGH);
+      digitalWrite(dig3, LOW);
+      break;
+
+    case 2:
+      display(decimal);
+
+      digitalWrite(segdp, LOW);
+      digitalWrite(dig1, LOW);
+      digitalWrite(dig2, LOW);
+      digitalWrite(dig3, HIGH);
+      break;
+  }
+
+
+}
+
+//******************************************/
+// Funciones
+//****************************************/
+void temp() {
+
+  if (temperaturac < 23) {
+
+    digitalWrite(rojo, LOW);
+    digitalWrite(verde, LOW);
+    digitalWrite(azul, HIGH);
+    estadoServo = "Cerrado";
+    ledcWrite(canal, 13);
+
+  }
+
+  else if (temperaturac >= 23 && temperaturac < 25) {
+
+    digitalWrite(rojo, LOW);
+    digitalWrite(verde, HIGH);
+    digitalWrite(azul, LOW);
+    estadoServo = "Medio abierto";
+    ledcWrite(canal, 19);
+  }
+
+  else if (temperaturac >= 25 && temperaturac < 27) {
+
+    digitalWrite(rojo, HIGH);
+    digitalWrite(verde, HIGH);
+    digitalWrite(azul, LOW);
+    estadoServo = "Medio abierto";
+    ledcWrite(canal, 19);
+  }
+
+  else {
+
+    digitalWrite(rojo, HIGH);
+    digitalWrite(verde, LOW);
+    digitalWrite(azul, LOW);
+    estadoServo = "Abierto";
+    ledcWrite(canal, 26);
+  }
+}
+
+void display(int numero) {
+
+  switch(numero) {
+
+    case 0:
+
+      digitalWrite(sega, HIGH);
+      digitalWrite(segb, HIGH);
+      digitalWrite(segc, HIGH);
+      digitalWrite(segd, HIGH);
+      digitalWrite(sege, HIGH);
+      digitalWrite(segf, HIGH);
+      digitalWrite(segg, LOW);
+
+      break;
+
+
+    case 1:
+
+      digitalWrite(sega, LOW);
+      digitalWrite(segb, HIGH);
+      digitalWrite(segc, HIGH);
+      digitalWrite(segd, LOW);
+      digitalWrite(sege, LOW);
+      digitalWrite(segf, LOW);
+      digitalWrite(segg, LOW);
+
+      break;
+
+
+    case 2:
+
+      digitalWrite(sega, HIGH);
+      digitalWrite(segb, HIGH);
+      digitalWrite(segc, LOW);
+      digitalWrite(segd, HIGH);
+      digitalWrite(sege, HIGH);
+      digitalWrite(segf, LOW);
+      digitalWrite(segg, HIGH);
+
+      break;
+
+
+    case 3:
+
+      digitalWrite(sega, HIGH);
+      digitalWrite(segb, HIGH);
+      digitalWrite(segc, HIGH);
+      digitalWrite(segd, HIGH);
+      digitalWrite(sege, LOW);
+      digitalWrite(segf, LOW);
+      digitalWrite(segg, HIGH);
+
+      break;
+
+
+    case 4:
+
+      digitalWrite(sega, LOW);
+      digitalWrite(segb, HIGH);
+      digitalWrite(segc, HIGH);
+      digitalWrite(segd, LOW);
+      digitalWrite(sege, LOW);
+      digitalWrite(segf, HIGH);
+      digitalWrite(segg, HIGH);
+
+      break;
+
+
+    case 5:
+
+      digitalWrite(sega, HIGH);
+      digitalWrite(segb, LOW);
+      digitalWrite(segc, HIGH);
+      digitalWrite(segd, HIGH);
+      digitalWrite(sege, LOW);
+      digitalWrite(segf, HIGH);
+      digitalWrite(segg, HIGH);
+
+      break;
+
+
+    case 6:
+
+      digitalWrite(sega, HIGH);
+      digitalWrite(segb, LOW);
+      digitalWrite(segc, HIGH);
+      digitalWrite(segd, HIGH);
+      digitalWrite(sege, HIGH);
+      digitalWrite(segf, HIGH);
+      digitalWrite(segg, HIGH);
+
+      break;
+
+
+    case 7:
+
+      digitalWrite(sega, HIGH);
+      digitalWrite(segb, HIGH);
+      digitalWrite(segc, HIGH);
+      digitalWrite(segd, LOW);
+      digitalWrite(sege, LOW);
+      digitalWrite(segf, LOW);
+      digitalWrite(segg, LOW);
+
+      break;
+
+
+    case 8:
+
+      digitalWrite(sega, HIGH);
+      digitalWrite(segb, HIGH);
+      digitalWrite(segc, HIGH);
+      digitalWrite(segd, HIGH);
+      digitalWrite(sege, HIGH);
+      digitalWrite(segf, HIGH);
+      digitalWrite(segg, HIGH);
+
+      break;
+
+
+    case 9:
+
+      digitalWrite(sega, HIGH);
+      digitalWrite(segb, HIGH);
+      digitalWrite(segc, HIGH);
+      digitalWrite(segd, HIGH);
+      digitalWrite(sege, LOW);
+      digitalWrite(segf, HIGH);
+      digitalWrite(segg, HIGH);
+
+      break;
+  }
+}
+
+void configTimer() {
+
+  temporizador = timerBegin(0, 80, true);
+  timerAttachInterrupt(temporizador, &cambiarDigito,true);
+  timerAlarmWrite(temporizador,tiempodis,true);
+  timerAlarmEnable(temporizador);
+}
+
+void IRAM_ATTR cambiarDigito() {
+  selector++;
+}
+
+void IRAM_ATTR leerSensor() {
+  valors = analogRead(sensor);
+}
+
+void handleMessage(AdafruitIO_Data *data) {
+  Serial.print("received <- ");
+  Serial.println(data->value());
+}
+
+void tareaAdafruit(void *parameter) {
+  unsigned long ultimoEnvio = 0;
+  while (true) {
+    io.run();
+
+    if (millis() - ultimoEnvio >= IO_LOOP_DELAY) {
+
+      Serial.print("Temperatura -> ");
+      Serial.println(temperaturac);
+      canalTemperatura->save(temperaturac);
+
+      Serial.print("Servo -> ");
+      Serial.println(estadoServo);
+      canalServo->save(estadoServo);
+
+      ultimoEnvio = millis();
+    }
+
+    vTaskDelay(1);
+  }
+}
